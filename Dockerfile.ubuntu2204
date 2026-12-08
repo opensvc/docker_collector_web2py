@@ -59,10 +59,12 @@ RUN ln -sf /usr/bin/python2.7 /usr/bin/python && \
                        libsasl2-dev && \
     rm -rf /var/lib/apt/lists/*
 
-# phantomjs is not packaged on jammy anymore: use the upstream static build
+# phantomjs is not packaged on jammy anymore: use the upstream static build.
+# bitbucket.org/ariya/phantomjs/downloads answers 410 Gone: use the github
+# mirror of the phantomjs-prebuilt npm package, same file (checksum below)
 ARG PHANTOMJS_SHA256=86dd9a4bf4aee45f1a84c9f61cf1947c1d6dce9b9e8d2a907105da7852460d2f
 RUN curl -fsSL -o /tmp/phantomjs.tar.bz2 \
-        https://bitbucket.org/ariya/phantomjs/downloads/phantomjs-${PHANTOMJS_VERSION}-linux-x86_64.tar.bz2 && \
+        https://github.com/Medium/phantomjs/releases/download/v${PHANTOMJS_VERSION}/phantomjs-${PHANTOMJS_VERSION}-linux-x86_64.tar.bz2 && \
     echo "${PHANTOMJS_SHA256}  /tmp/phantomjs.tar.bz2" | sha256sum -c - && \
     tar xjf /tmp/phantomjs.tar.bz2 -C /tmp && \
     mv /tmp/phantomjs-${PHANTOMJS_VERSION}-linux-x86_64/bin/phantomjs /usr/local/bin/ && \
