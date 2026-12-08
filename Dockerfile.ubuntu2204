@@ -23,24 +23,38 @@ LABEL vendor="OpenSVC"
 LABEL maintainer="admin@opensvc.com"
 
 ARG PHANTOMJS_VERSION=2.1.1
+# phantomjs is not packaged on jammy anymore: use the upstream static build.
+# bitbucket.org/ariya/phantomjs/downloads answers 410 Gone: use the github
+# mirror of the phantomjs-prebuilt npm package, same file (checksum below)
+ARG PHANTOMJS_SHA256=86dd9a4bf4aee45f1a84c9f61cf1947c1d6dce9b9e8d2a907105da7852460d2f
+
+# runtime packages only:
+#   python2 + libpython2.7 (uwsgi plugin), uwsgi-core (/usr/bin/uwsgi)
+#   git (collector clone), nodejs (forms mangler, with vm2), xvfb-run +
+#   libfontconfig1 (phantomjs pdf export), graphviz (dot), fping, ssh
+#   client libraries of the pip built modules (mysql, ldap, sasl)
+ARG RUNTIME_PACKAGES="python2 libpython2.7 uwsgi-core git ca-certificates \
+    nodejs xvfb libfontconfig1 graphviz fping openssh-client \
+    libmysqlclient21 libldap-2.5-0 libsasl2-2"
+
+# build only packages, purged in the same layer
+ARG BUILD_PACKAGES="python2-dev gcc pkg-config libmysqlclient-dev \
+    libldap2-dev libsasl2-dev npm curl bzip2"
 
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive \
-    apt-get install --no-install-recommends -y python2 python2-dev \
-                       uwsgi uwsgi-core libpython2.7 patch graphviz \
-                       openssh-client git fping nodejs npm vim xvfb curl \
-                       ca-certificates bzip2 libfontconfig1 gcc \
-                       libmysqlclient-dev pkg-config libldap2-dev \
-                       libsasl2-dev libssl-dev && \
+    apt-get install --no-install-recommends -y $RUNTIME_PACKAGES && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
 COPY --from=uwsgi-plugin /tmp/python_plugin.so /usr/lib/uwsgi/plugins/
 
-# gcc and libssl-dev stay: npm depends on them (node-gyp) on jammy
 # module versions follow ubuntu 18.10 where the API changed since
 # (redis-py 3 rejects the bool values of the web2py 2.14 redis sessions)
 # python -> python2 (entrypoint and web2py scripts call "python")
-RUN ln -sf /usr/bin/python2.7 /usr/bin/python && \
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive \
+    apt-get install --no-install-recommends -y $BUILD_PACKAGES && \
+    ln -sf /usr/bin/python2.7 /usr/bin/python && \
     curl -fsSL https://bootstrap.pypa.io/pip/2.7/get-pip.py | python && \
     pip install --no-cache-dir \
         mysqlclient==1.4.6 \
@@ -54,29 +68,24 @@ RUN ln -sf /usr/bin/python2.7 /usr/bin/python && \
         python-ldap==3.3.1 \
         whisper==1.1.10 \
         uwsgitop==0.11 && \
-    apt-mark manual libmysqlclient21 libldap-2.5-0 libsasl2-2 && \
-    apt-get purge -y --auto-remove libmysqlclient-dev libldap2-dev \
-                       libsasl2-dev && \
-    rm -rf /var/lib/apt/lists/*
-
-# phantomjs is not packaged on jammy anymore: use the upstream static build.
-# bitbucket.org/ariya/phantomjs/downloads answers 410 Gone: use the github
-# mirror of the phantomjs-prebuilt npm package, same file (checksum below)
-ARG PHANTOMJS_SHA256=86dd9a4bf4aee45f1a84c9f61cf1947c1d6dce9b9e8d2a907105da7852460d2f
-RUN curl -fsSL -o /tmp/phantomjs.tar.bz2 \
+    npm install -g vm2 && \
+    curl -fsSL -o /tmp/phantomjs.tar.bz2 \
         https://github.com/Medium/phantomjs/releases/download/v${PHANTOMJS_VERSION}/phantomjs-${PHANTOMJS_VERSION}-linux-x86_64.tar.bz2 && \
     echo "${PHANTOMJS_SHA256}  /tmp/phantomjs.tar.bz2" | sha256sum -c - && \
     tar xjf /tmp/phantomjs.tar.bz2 -C /tmp && \
     mv /tmp/phantomjs-${PHANTOMJS_VERSION}-linux-x86_64/bin/phantomjs /usr/local/bin/ && \
-    rm -rf /tmp/phantomjs.tar.bz2 /tmp/phantomjs-${PHANTOMJS_VERSION}-linux-x86_64
+    curl -fsSL https://github.com/web2py/web2py/archive/R-2.14.1.tar.gz | tar xzf - -C /opt && \
+    mv /opt/web2py-R-2.14.1 /opt/web2py && \
+    curl -fsSL https://github.com/web2py/pydal/archive/v19.04.tar.gz | tar xzf - -C /opt && \
+    rmdir /opt/web2py/gluon/packages/dal && \
+    mv /opt/pydal-19.04 /opt/web2py/gluon/packages/dal && \
+    apt-get purge -y --auto-remove $BUILD_PACKAGES && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* /tmp/* /root/.npm /root/.cache
+
 # phantomjs 2.1.1 fails with the openssl 3 default config
 ENV OPENSSL_CONF=/dev/null
 
-RUN curl -L -o- https://github.com/web2py/web2py/archive/R-2.14.1.tar.gz | tar xzf - -C /opt && \
-    mv /opt/web2py-R-2.14.1 /opt/web2py
-RUN curl -L -o- https://github.com/web2py/pydal/archive/v19.04.tar.gz | tar xzf - -C /opt && \
-    rmdir /opt/web2py/gluon/packages/dal && \
-    mv /opt/pydal-19.04 /opt/web2py/gluon/packages/dal
 COPY /docker-entrypoint.sh /
 COPY /docker-entrypoint.d/* /docker-entrypoint.d/
 ONBUILD COPY /docker-entrypoint.d/* /docker-entrypoint.d/
@@ -87,7 +96,5 @@ RUN cp /opt/web2py/handlers/wsgihandler.py /opt/web2py/ && \
     rm -rf /opt/web2py/applications/* && \
     chown -R 1000:1000 /opt/web2py && \
     chmod +x /docker-entrypoint.sh /docker-entrypoint.d/*
-
-RUN npm install vm2 -g
 
 ENTRYPOINT ["/docker-entrypoint.sh"]
