@@ -33,9 +33,10 @@ ARG PHANTOMJS_SHA256=86dd9a4bf4aee45f1a84c9f61cf1947c1d6dce9b9e8d2a907105da78524
 #   git (collector clone), nodejs (forms mangler, with vm2), xvfb-run +
 #   libfontconfig1 (phantomjs pdf export), graphviz (dot), fping, ssh
 #   client libraries of the pip built modules (mysql, ldap, sasl)
+#   vim, for the operators working in the containers
 ARG RUNTIME_PACKAGES="python2 libpython2.7 uwsgi-core git ca-certificates \
     nodejs xvfb libfontconfig1 graphviz fping openssh-client \
-    libmysqlclient21 libldap-2.5-0 libsasl2-2"
+    libmysqlclient21 libldap-2.5-0 libsasl2-2 vim"
 
 # build only packages, purged in the same layer
 ARG BUILD_PACKAGES="python2-dev gcc pkg-config libmysqlclient-dev \
